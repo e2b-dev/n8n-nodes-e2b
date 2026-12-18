@@ -1,0 +1,45 @@
+name: n8n stable
+
+# Weekly check against the newest n8n-workflow on npm's `stable` tag, so an
+# upstream export removal fails here before users on the latest n8n hit it.
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stable:
+    name: Typecheck and test against n8n-workflow@stable
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.7.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install n8n-workflow@stable
+        run: |
+          pnpm add -D n8n-workflow@stable
+          echo "n8n-workflow $(node -p "require('n8n-workflow/package.json').version")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
