@@ -298,10 +298,12 @@ function mapVolume(value: unknown): VolumeInfo {
 	};
 }
 
+// Sandbox TTL in whole seconds for the v2 create and connect bodies, which require at least 1.
 function timeoutToSeconds(timeoutMs: number): number {
-	return Math.round(timeoutMs / 1000);
+	return Math.max(1, Math.round(timeoutMs / 1000));
 }
 
+// Creates a sandbox via POST /v2/sandboxes (Sandbox: Create, and Code: Run Command without a sandbox ID).
 export async function createSandbox(
 	connection: E2BConnection,
 	options: SandboxCreateOptions,
@@ -311,7 +313,6 @@ export async function createSandbox(
 		metadata: options.metadata,
 		envVars: options.envs,
 		timeout: timeoutToSeconds(options.timeoutMs),
-		secure: true,
 		allow_internet_access: options.allowInternetAccess,
 	};
 
@@ -319,12 +320,13 @@ export async function createSandbox(
 		body.volumeMounts = Object.entries(options.volumeMounts).map(([path, name]) => ({ name, path }));
 	}
 
-	const response = await apiRequest<unknown>(connection, 'POST', '/sandboxes', { body });
+	const response = await apiRequest<unknown>(connection, 'POST', '/v2/sandboxes', { body });
 	return mapConnectedSandbox(response);
 }
 
+// Connects to (and resumes, if paused) a sandbox via POST /v2/sandboxes/{id}/connect; every operation on an existing sandbox goes through here.
 export async function connectSandbox(connection: E2BConnection, sandboxId: string): Promise<ConnectedSandbox> {
-	const response = await apiRequest<unknown>(connection, 'POST', `/sandboxes/${encodeURIComponent(sandboxId)}/connect`, {
+	const response = await apiRequest<unknown>(connection, 'POST', `/v2/sandboxes/${encodeURIComponent(sandboxId)}/connect`, {
 		body: {
 			timeout: timeoutToSeconds(DEFAULT_SANDBOX_TIMEOUT_MS),
 		},
