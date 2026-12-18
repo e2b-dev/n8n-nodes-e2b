@@ -2,6 +2,7 @@ import type { IExecuteFunctions } from 'n8n-workflow';
 import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 
 import { E2b } from '../E2b.node';
+import { toError } from '../helpers';
 
 interface MockCommandResult {
 	exitCode: number;
@@ -635,6 +636,121 @@ describe('E2B node', () => {
 		expect(result[0]?.[0]?.json).toEqual({
 			volumeId: 'vol-one',
 			name: 'one',
+		});
+	});
+	describe('error normalization (INT-241: no ensureError from n8n-workflow)', () => {
+		const getSandboxParams = {
+			resource: 'sandbox',
+			operation: 'get',
+			getBy: 'id',
+			sandboxId: 'sb-unauthorized',
+			timeoutSeconds: 120,
+		};
+
+		function unauthorized(executeFunctions: IExecuteFunctions) {
+			const body = { code: 401, message: 'Invalid API key' };
+			return new NodeApiError(
+				executeFunctions.getNode(),
+				{ statusCode: 401, body, response: { data: body } },
+				{ httpCode: '401' },
+			);
+		}
+
+		it('rethrows a 401 as NodeApiError with status and item context', async () => {
+			const executeFunctions = setupExecuteFunctions(getSandboxParams);
+			e2bClient.getSandboxInfo.mockRejectedValue(unauthorized(executeFunctions));
+
+			const error: unknown = await new E2b().execute.call(executeFunctions).catch((caught) => caught);
+
+			expect(error).toBeInstanceOf(NodeApiError);
+			expect(error).toMatchObject({
+				httpCode: '401',
+				message: 'Authorization failed - please check your credentials',
+				context: { itemIndex: 0 },
+			});
+		});
+
+		it('returns a 401 as an error item when Continue On Fail is on', async () => {
+			const executeFunctions = setupExecuteFunctions(getSandboxParams);
+			executeFunctions.continueOnFail.mockReturnValue(true);
+			e2bClient.getSandboxInfo.mockRejectedValue(unauthorized(executeFunctions));
+
+			const result = await new E2b().execute.call(executeFunctions);
+
+			expect(result[0]).toEqual([
+				{
+					json: { error: 'Authorization failed - please check your credentials' },
+					pairedItem: { item: 0 },
+				},
+			]);
+		});
+
+		it('wraps a non-Error throw in NodeOperationError with its message and item context', async () => {
+			e2bClient.getSandboxInfo.mockRejectedValue('socket hang up');
+			const executeFunctions = setupExecuteFunctions(getSandboxParams);
+
+			const error: unknown = await new E2b().execute.call(executeFunctions).catch((caught) => caught);
+
+			expect(error).toBeInstanceOf(NodeOperationError);
+			expect(error).toMatchObject({ message: 'socket hang up', context: { itemIndex: 0 } });
+		});
+
+		it('kills the sandbox and surfaces a non-Error command failure', async () => {
+			e2bClient.createSandbox.mockResolvedValue(e2bClient.makeSandbox('sb-string-throw'));
+			e2bClient.runSandboxCommand.mockRejectedValue('envd connection reset');
+			const executeFunctions = setupExecuteFunctions(defaultRunCommandParams());
+
+			const error: unknown = await new E2b().execute.call(executeFunctions).catch((caught) => caught);
+
+			expect(error).toBeInstanceOf(NodeOperationError);
+			expect(error).toMatchObject({
+				message: 'envd connection reset',
+				context: { itemIndex: 0 },
+			});
+			expect(e2bClient.killSandbox).toHaveBeenCalledWith(expect.any(Object), 'sb-string-throw');
+		});
+
+		it('reports both errors when a non-Error command failure is followed by a failed cleanup', async () => {
+			e2bClient.createSandbox.mockResolvedValue(e2bClient.makeSandbox('sb-double-fail'));
+			e2bClient.runSandboxCommand.mockRejectedValue('envd connection reset');
+			e2bClient.killSandbox.mockRejectedValue(new Error('kill timed out'));
+			const executeFunctions = setupExecuteFunctions(defaultRunCommandParams());
+
+			const error: unknown = await new E2b().execute.call(executeFunctions).catch((caught) => caught);
+
+			expect(error).toBeInstanceOf(NodeOperationError);
+			expect(error).toMatchObject({
+				message:
+					'E2B command failed and the sandbox could not be killed: envd connection reset; cleanup error: kill timed out',
+				context: { itemIndex: 0 },
+			});
+		});
+
+		it('keeps NodeApiError context when the command and cleanup both return 401', async () => {
+			const executeFunctions = setupExecuteFunctions(defaultRunCommandParams());
+			e2bClient.runSandboxCommand.mockRejectedValue(unauthorized(executeFunctions));
+			e2bClient.killSandbox.mockRejectedValue(unauthorized(executeFunctions));
+
+			const error: unknown = await new E2b().execute.call(executeFunctions).catch((caught) => caught);
+
+			expect(error).toBeInstanceOf(NodeApiError);
+			expect(error).toMatchObject({
+				httpCode: '401',
+				context: {
+					itemIndex: 0,
+					cleanupError: 'Authorization failed - please check your credentials',
+				},
+			});
+		});
+
+		it('toError passes Errors through and wraps other values with a cause', () => {
+			const original = new TypeError('boom');
+			expect(toError(original)).toBe(original);
+
+			const wrapped = toError(42);
+			expect(wrapped).toBeInstanceOf(Error);
+			expect(wrapped.message).toBe('42');
+			expect(wrapped.cause).toBe(42);
 		});
 	});
 });

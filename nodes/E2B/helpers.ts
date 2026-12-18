@@ -21,6 +21,13 @@ export function getErrorMessage(error: unknown): string {
 	return String(error);
 }
 
+// Normalizes a caught value before rethrowing it. Replaces n8n-workflow's ensureError,
+// which 2.30.0 removed; a thrown non-Error keeps its message and stays reachable as `cause`.
+export function toError(error: unknown): Error {
+	if (error instanceof Error) return error;
+	return new Error(getErrorMessage(error), { cause: error });
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

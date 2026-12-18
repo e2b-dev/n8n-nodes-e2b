@@ -1,5 +1,5 @@
 import type { IDataObject } from 'n8n-workflow';
-import { ensureError, NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 
 import { connectSandbox, createSandbox, killSandbox, runSandboxCommand } from '../client';
 import {
@@ -9,6 +9,7 @@ import {
 	getSandboxCreateOptions,
 	parseStringMapParameter,
 	toCommandResultData,
+	toError,
 } from '../helpers';
 import type { E2BOperationContext } from '../types';
 
@@ -61,7 +62,7 @@ export async function runCommand(context: E2BOperationContext) {
 	}
 
 	if (commandFailed) {
-		const normalizedExecutionError = ensureError(executionError);
+		const normalizedExecutionError = toError(executionError);
 		if (cleanupFailed) {
 			if (normalizedExecutionError instanceof NodeApiError) {
 				normalizedExecutionError.context.cleanupError = getErrorMessage(cleanupError);
