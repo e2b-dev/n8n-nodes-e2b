@@ -4,10 +4,10 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { ensureError, NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import { getOperationHandler } from './actions';
-import { getErrorMessage, getTimeoutMs } from './helpers';
+import { getErrorMessage, getTimeoutMs, toError } from './helpers';
 import { isOperationForResource, isResource } from './types';
 
 export class E2b implements INodeType {
@@ -1056,7 +1056,7 @@ export class E2b implements INodeType {
 					});
 					continue;
 				}
-				const normalizedError = ensureError(error);
+				const normalizedError = toError(error);
 				if (normalizedError instanceof NodeApiError) {
 					normalizedError.context.itemIndex = itemIndex;
 					throw normalizedError;
